@@ -17,6 +17,9 @@ RUN dotnet publish -c release -o /app
 # final stage/image
 FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine
 
+# Fix SNYK-ALPINE324-BUSYBOX-24543483
+RUN apk add --no-cache --upgrade "busybox>=1.37.0-r35" "busybox-binsh>=1.37.0-r35" "ssl_client>=1.37.0-r35"
+
 # Create a non-root user
 RUN addgroup -S appgroup -g 20001 && adduser -S appuser -G appgroup -u 10001
 
