@@ -163,7 +163,7 @@ jobs:
           echo "app_hostname=${REVIEW_APP_URL}" >> $GITHUB_OUTPUT
 
       - name: Update PR with Review App URL
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # Pinned at v3.0.5
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # Pinned at v4.0.2
         with:
           header: review-app
           number: ${{ steps.pr.outputs.number }}
