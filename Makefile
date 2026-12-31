@@ -2,7 +2,11 @@ ARM_TEMPLATE_TAG=1.1.6
 RG_TAGS={"Product" : "Get into teaching website"}
 SERVICE_SHORT=gitapi
 SERVICE_NAME=getintoteachingapi
+MAINTENANCE_IMAGE_REPOSITORY=ghcr.io/dfe-digital/get-into-teaching-api-maintenance
 REGION=UK South
+
+.PHONY: ci
+ci:
 
 ifndef VERBOSE
 .SILENT:
@@ -122,3 +126,32 @@ production-cluster:
 get-cluster-credentials: set-azure-account
 	az aks get-credentials --overwrite-existing -g ${CLUSTER_RESOURCE_GROUP_NAME} -n ${CLUSTER_NAME}
 	kubelogin convert-kubeconfig -l $(if ${AAD_LOGIN_METHOD},${AAD_LOGIN_METHOD},azurecli)
+
+maintenance-image-push:
+	$(if ${GITHUB_TOKEN},, $(error Provide a valid Github token with write:packages permissions as GITHUB_TOKEN variable))
+	$(if ${MAINTENANCE_IMAGE_TAG},, $(eval export MAINTENANCE_IMAGE_TAG=$(shell date +%s)))
+	docker build -t ${MAINTENANCE_IMAGE_REPOSITORY}:${MAINTENANCE_IMAGE_TAG} maintenance_page
+	printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io -u USERNAME --password-stdin
+	docker push ${MAINTENANCE_IMAGE_REPOSITORY}:${MAINTENANCE_IMAGE_TAG}
+
+maintenance-fail-over: get-cluster-credentials
+	$(eval export CONFIG)
+	$(eval export CONFIG_FILE=terraform/aks/config/${CONFIG}.tfvars.json)
+	$(eval export TEMP_ROUTE)
+	./maintenance_page/scripts/failover.sh
+	$(if $(filter true,$(STOP_SERVICE)),$(MAKE) ci ${CONFIG} scale-app REPLICAS=0,)
+
+enable-maintenance: maintenance-image-push maintenance-fail-over
+
+disable-maintenance: get-cluster-credentials
+	$(eval export CONFIG)
+	$(eval export CONFIG_FILE=terraform/aks/config/${CONFIG}.tfvars.json)
+	$(eval REPLICAS=$(shell jq -r '.replicas // 1' ${CONFIG_FILE}))
+	$(MAKE) ci ${CONFIG} scale-app REPLICAS=${REPLICAS}
+	kubectl -n "$$(jq -r '.namespace' "$${CONFIG_FILE}")" rollout status deployment/${SERVICE_NAME}-${CONFIG} --timeout=300s
+	./maintenance_page/scripts/failback.sh
+
+scale-app:
+	$(if ${REPLICAS},, $(error Missing REPLICAS))
+	$(eval CONFIG_FILE=terraform/aks/config/${CONFIG}.tfvars.json)
+	kubectl -n "$$(jq -r '.namespace' "${CONFIG_FILE}")" scale deployment/${SERVICE_NAME}-${CONFIG} --replicas ${REPLICAS}
